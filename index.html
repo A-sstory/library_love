@@ -659,17 +659,20 @@
             const state = touch;
             if (!state || state.busy || n < 1 || n > state.doc.numPages) return;
             state.busy = true;
+            let out;
             try {
                 const src = await renderTouchImage(state, n);
                 if (state !== touch) return;
                 if (direction) {
                     playPageTurnSound();
-                    await touchPage.animate([{ transform: 'rotateY(0)', opacity: 1 }, { transform: `rotateY(${-40 * direction}deg) translateX(${-30 * direction}%)`, opacity: 0 }], 160).finished;
+                    out = touchPage.animate([{ transform: 'rotateY(0)', opacity: 1 }, { transform: `rotateY(${-40 * direction}deg) translateX(${-30 * direction}%)`, opacity: 0 }], { duration: 160, fill: 'forwards' });
+                    await out.finished;
                 }
                 touchPage.src = src;
                 await touchPage.decode().catch(() => {});
                 view = { z: 1, x: 0, y: 0 };
                 paintView();
+                out?.cancel();
                 if (direction) {
                     touchPage.animate([{ transform: `translateX(${30 * direction}%)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], 160);
                 }
@@ -680,6 +683,7 @@
                 [...state.cache.keys()].forEach(k => { if (Math.abs(k - n) > 1) state.cache.delete(k); });
                 if (n < state.doc.numPages) renderTouchImage(state, n + 1).catch(() => {});
             } finally {
+                out?.cancel();
                 state.busy = false;
             }
         }
