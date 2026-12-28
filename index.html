@@ -349,6 +349,11 @@
                 </div>
             </div>
 
+            <!-- Перегляд для телефонів і планшетів -->
+            <div id="touchViewer" class="hidden absolute inset-0 overflow-hidden" style="touch-action:none; perspective:1200px">
+                <img id="touchPage" alt="" draggable="false" class="w-full h-full object-contain select-none" style="-webkit-touch-callout:none">
+            </div>
+
             <!-- Контейнер StPageFlip -->
             <div id="flipbookStage" class="hidden w-full min-h-full items-center justify-center m-auto">
                 <div id="flipbookContainer"></div>
@@ -410,6 +415,25 @@
         ========================================================= */
         const BOOKS_FOLDER = 'books';
 
+        // books/colors.txt: кожен рядок має вигляд  Назва книги = колір
+        async function loadColors() {
+            const map = new Map();
+            try {
+                const res = await fetch(`${BOOKS_FOLDER}/colors.txt`, { cache: 'no-cache' });
+                if (!res.ok) return map;
+                (await res.text()).split(/\r?\n/).forEach(line => {
+                    const at = line.lastIndexOf('=');
+                    if (at < 0) return;
+                    const value = line.slice(at + 1).trim().toLowerCase().replace(/['’ʼ]/g, '');
+                    const known = SPINE_COLORS.find(c => c.name.toLowerCase().replace(/['’ʼ]/g, '') === value);
+                    const hex = known ? known.hex : (/^#[0-9a-f]{6}$/.test(value) ? value : null);
+                    const title = line.slice(0, at).trim().replace(/\.pdf$/i, '').normalize().toLowerCase();
+                    if (hex) map.set(title, hex);
+                });
+            } catch (e) {}
+            return map;
+        }
+
         async function loadBooks() {
             if (!location.hostname.endsWith('.github.io')) {
                 throw new Error('NOT_PUBLISHED');
@@ -422,13 +446,14 @@
             if (res.status === 404) return [];
             if (!res.ok) throw new Error('LIST_FAILED');
 
+            const colors = await loadColors();
             return (await res.json())
                 .filter(f => f.type === 'file' && /\.pdf$/i.test(f.name))
                 .sort((a, b) => a.name.localeCompare(b.name, 'uk', { numeric: true }))
                 .map((f, i) => ({
                     id: f.name,
                     title: f.name.replace(/\.pdf$/i, ''),
-                    color: SPINE_COLORS[i % SPINE_COLORS.length].hex,
+                    color: colors.get(f.name.replace(/\.pdf$/i, '').normalize().toLowerCase()) || SPINE_COLORS[i % SPINE_COLORS.length].hex,
                     url: `${BOOKS_FOLDER}/${encodeURIComponent(f.name)}`
                 }));
         }
@@ -580,6 +605,140 @@
         const zoomResetBtn = document.getElementById('zoomResetBtn');
         const readerScrollArea = document.getElementById('readerScrollArea');
 
+        const touchViewer = document.getElementById('touchViewer');
+        const touchPage = document.getElementById('touchPage');
+        const isTouchMode = () => window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
+        let touch = null;      // стан відкритої книги на телефоні
+        let openToken = 0;     // щоб скасувати попереднє відкриття
+        let view = { z: 1, x: 0, y: 0 };
+
+        function saveHash(id, page) {
+            history.replaceState(null, '', `#book=${encodeURIComponent(id)}&page=${page}`);
+        }
+
+        function paintView() {
+            const W = touchViewer.clientWidth, H = touchViewer.clientHeight;
+            const fit = Math.min(W / (touchPage.naturalWidth || W), H / (touchPage.naturalHeight || H));
+            const maxX = Math.max(0, ((touchPage.naturalWidth || W) * fit * view.z - W) / 2);
+            const maxY = Math.max(0, ((touchPage.naturalHeight || H) * fit * view.z - H) / 2);
+            view.x = Math.min(maxX, Math.max(-maxX, view.x));
+            view.y = Math.min(maxY, Math.max(-maxY, view.y));
+            touchPage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+            zoomResetBtn.textContent = `${Math.round(view.z * 100)}%`;
+            zoomOutBtn.disabled = view.z <= 1;
+            zoomInBtn.disabled = view.z >= 4;
+        }
+
+        // Масштабування відносно точки (px, py), відлік від центра екрана
+        function zoomAt(z, px = 0, py = 0) {
+            const next = Math.min(4, Math.max(1, z));
+            view.x = px - (px - view.x) * next / view.z;
+            view.y = py - (py - view.y) * next / view.z;
+            view.z = next;
+            paintView();
+        }
+
+        function renderTouchImage(state, n) {
+            if (!state.cache.has(n)) {
+                state.cache.set(n, (async () => {
+                    const page = await state.doc.getPage(n);
+                    const base = page.getViewport({ scale: 1 });
+                    const width = Math.min(2000, window.innerWidth * Math.min(window.devicePixelRatio || 1, 3) * 1.6);
+                    const viewport = page.getViewport({ scale: width / base.width });
+                    const canvas = document.createElement('canvas');
+                    canvas.width = viewport.width;
+                    canvas.height = viewport.height;
+                    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                    return canvas.toDataURL('image/jpeg', 0.9);
+                })());
+            }
+            return state.cache.get(n);
+        }
+
+        async function showTouchPage(n, direction = 0) {
+            const state = touch;
+            if (!state || state.busy || n < 1 || n > state.doc.numPages) return;
+            state.busy = true;
+            try {
+                const src = await renderTouchImage(state, n);
+                if (state !== touch) return;
+                if (direction) {
+                    playPageTurnSound();
+                    await touchPage.animate([{ transform: 'rotateY(0)', opacity: 1 }, { transform: `rotateY(${-40 * direction}deg) translateX(${-30 * direction}%)`, opacity: 0 }], 160).finished;
+                }
+                touchPage.src = src;
+                await touchPage.decode().catch(() => {});
+                view = { z: 1, x: 0, y: 0 };
+                paintView();
+                if (direction) {
+                    touchPage.animate([{ transform: `translateX(${30 * direction}%)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], 160);
+                }
+                state.page = n;
+                updatePageIndicator(n - 1, state.doc.numPages);
+                saveHash(state.id, n);
+                // Тримаємо в пам'яті тільки сусідні сторінки, наступну готуємо наперед
+                [...state.cache.keys()].forEach(k => { if (Math.abs(k - n) > 1) state.cache.delete(k); });
+                if (n < state.doc.numPages) renderTouchImage(state, n + 1).catch(() => {});
+            } finally {
+                state.busy = false;
+            }
+        }
+
+        function turnPage(direction) {
+            if (touch) showTouchPage(touch.page + direction, direction);
+            else if (direction > 0) pageFlipInstance?.flipNext();
+            else pageFlipInstance?.flipPrev();
+        }
+
+        // Жести: свайп гортає, два пальці змінюють розмір, один рухає збільшену сторінку
+        const fingers = new Map();
+        let gesture = null, lastTap = 0;
+        const fromCenter = (x, y) => {
+            const r = touchViewer.getBoundingClientRect();
+            return [x - r.left - r.width / 2, y - r.top - r.height / 2];
+        };
+        const pinchInfo = () => {
+            const [a, b] = [...fingers.values()];
+            return { d: Math.hypot(a.x - b.x, a.y - b.y), c: fromCenter((a.x + b.x) / 2, (a.y + b.y) / 2) };
+        };
+        touchViewer.addEventListener('pointerdown', (e) => {
+            touchViewer.setPointerCapture(e.pointerId);
+            fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (fingers.size === 1) gesture = { x: e.clientX, y: e.clientY, pinched: false };
+            if (fingers.size === 2) { gesture.pinched = true; gesture.last = pinchInfo(); }
+        });
+        touchViewer.addEventListener('pointermove', (e) => {
+            const prev = fingers.get(e.pointerId);
+            if (!prev) return;
+            fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (fingers.size === 2) {
+                const now = pinchInfo();
+                view.x += now.c[0] - gesture.last.c[0];
+                view.y += now.c[1] - gesture.last.c[1];
+                zoomAt(view.z * now.d / (gesture.last.d || now.d), ...now.c);
+                gesture.last = now;
+            } else if (view.z > 1) {
+                view.x += e.clientX - prev.x;
+                view.y += e.clientY - prev.y;
+                paintView();
+            }
+        });
+        function endPointer(e) {
+            if (!fingers.delete(e.pointerId) || fingers.size || !gesture) return;
+            const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+            if (!gesture.pinched && e.type === 'pointerup') {
+                if (Math.hypot(dx, dy) < 10) {
+                    if (Date.now() - lastTap < 300) zoomAt(view.z > 1 ? 1 : 2.5, ...fromCenter(e.clientX, e.clientY));
+                    lastTap = Date.now();
+                } else if (view.z <= 1.01 && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                    turnPage(dx < 0 ? 1 : -1);
+                }
+            }
+            gesture = null;
+        }
+        touchViewer.addEventListener('pointerup', endPointer);
+        touchViewer.addEventListener('pointercancel', endPointer);
+
         function applyZoom(newZoom) {
             currentZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(newZoom * 100) / 100));
             flipbookContainer.style.transform = `scale(${currentZoom})`;
@@ -598,8 +757,13 @@
             }
         }
 
-        async function openBookReader(book) {
+        async function openBookReader(book, startPage = 1) {
+            const token = ++openToken;
+            touch = null;
+            touchViewer.classList.add('hidden');
+            touchPage.removeAttribute('src');
             currentBookId = book.id;
+            saveHash(book.id, startPage);
             applyZoom(1.0);
             document.getElementById('readerBookTitle').textContent = book.title;
             readerOverlay.classList.remove('hidden');
@@ -620,6 +784,16 @@
             try {
                 const pdfDoc = await pdfjsLib.getDocument(book.url).promise;
                 const totalPages = pdfDoc.numPages;
+                if (token !== openToken) return;
+                startPage = Math.min(totalPages, Math.max(1, startPage));
+
+                if (isTouchMode()) {
+                    touch = { id: book.id, doc: pdfDoc, page: startPage, cache: new Map(), busy: false };
+                    readerLoader.classList.add('hidden');
+                    touchViewer.classList.remove('hidden');
+                    await showTouchPage(startPage);
+                    return;
+                }
 
                 const pageElements = [];
                 let pageAspectRatio = 0.707; // A4 за замовчуванням
@@ -648,6 +822,8 @@
                     pageDiv.appendChild(img);
                     pageElements.push(pageDiv);
                 }
+
+                if (token !== openToken) return;
 
                 // Створюємо внутрішній контейнер для StPageFlip
                 const bookEl = document.createElement('div');
@@ -686,13 +862,16 @@
 
                 pageFlipInstance.loadFromHTML(pageElements);
 
-                updatePageIndicator(0, totalPages);
+                if (startPage > 1) pageFlipInstance.turnToPage(startPage - 1);
+                updatePageIndicator(startPage - 1, totalPages);
                 pageFlipInstance.on('flip', (e) => {
                     playPageTurnSound();
                     updatePageIndicator(e.data, totalPages);
+                    saveHash(book.id, e.data + 1);
                 });
 
             } catch (err) {
+                if (token !== openToken) return;
                 console.error(err);
                 readerLoader.classList.add('hidden');
                 showToast('Помилка під час відкриття книги.');
@@ -708,6 +887,10 @@
         }
 
         function closeBookReader() {
+            openToken++;
+            touch = null;
+            touchViewer.classList.add('hidden');
+            history.replaceState(null, '', location.pathname + location.search);
             if (pageFlipInstance) {
                 try { pageFlipInstance.destroy(); } catch (e) {}
                 pageFlipInstance = null;
@@ -720,12 +903,12 @@
         }
 
         document.getElementById('backToShelfBtn').addEventListener('click', closeBookReader);
-        prevPageBtn.addEventListener('click', () => pageFlipInstance && pageFlipInstance.flipPrev());
-        nextPageBtn.addEventListener('click', () => pageFlipInstance && pageFlipInstance.flipNext());
+        prevPageBtn.addEventListener('click', () => turnPage(-1));
+        nextPageBtn.addEventListener('click', () => turnPage(1));
 
-        zoomOutBtn.addEventListener('click', () => applyZoom(currentZoom - ZOOM_STEP));
-        zoomInBtn.addEventListener('click', () => applyZoom(currentZoom + ZOOM_STEP));
-        zoomResetBtn.addEventListener('click', () => applyZoom(1.0));
+        zoomOutBtn.addEventListener('click', () => touch ? zoomAt(view.z - 0.5) : applyZoom(currentZoom - ZOOM_STEP));
+        zoomInBtn.addEventListener('click', () => touch ? zoomAt(view.z + 0.5) : applyZoom(currentZoom + ZOOM_STEP));
+        zoomResetBtn.addEventListener('click', () => touch ? zoomAt(1) : applyZoom(1.0));
 
         document.getElementById('toggleSoundBtn').addEventListener('click', (e) => {
             soundEnabled = !soundEnabled;
@@ -744,8 +927,8 @@
         // Керування клавіатурою (стрілки вліво/вправо, масштаб +, -, 0 та Escape)
         document.addEventListener('keydown', (e) => {
             if (readerOverlay.classList.contains('hidden')) return;
-            if (e.key === 'ArrowLeft') pageFlipInstance?.flipPrev();
-            if (e.key === 'ArrowRight') pageFlipInstance?.flipNext();
+            if (e.key === 'ArrowLeft') turnPage(-1);
+            if (e.key === 'ArrowRight') turnPage(1);
             if (e.key === '+' || e.key === '=') {
                 e.preventDefault();
                 applyZoom(currentZoom + ZOOM_STEP);
@@ -781,6 +964,10 @@
                     : 'Не вдалося завантажити список книг. Спробуйте оновити сторінку трохи пізніше.';
             }
             renderShelves();
+            // Повертаємо читача до відкритої книги після оновлення сторінки
+            const saved = new URLSearchParams(location.hash.slice(1));
+            const openBook = books.find(b => b.id === saved.get('book'));
+            if (openBook) openBookReader(openBook, parseInt(saved.get('page'), 10) || 1);
             if (problem) document.getElementById('emptyText').textContent = problem;
         });
     </script>
