@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Моя Інтерактивна Бібліотека</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Nunito & Comfortaa для затишних округлих шрифтів -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@500;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- PDF.js для читання PDF-файлів -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- StPageFlip для реалістичної 3D-анімації перегортання сторінок -->
+    <script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js"></script>
+
+    <style>
+        /* Базові стилі та шрифти */
+        body {
+            font-family: 'Nunito', sans-serif;
+            background: linear-gradient(135deg, #f7f3eb 0%, #eef5f6 50%, #f5eff7 100%);
+            min-height: 100vh;
+            color: #2f4347;
+            overflow-x: hidden;
+        }
+
+        h1, h2, .font-display {
+            font-family: 'Comfortaa', cursive;
+        }
+
+        /* Декоративна текстура стіни */
+        .wall-bg {
+            background-image: radial-gradient(rgba(155, 196, 202, 0.22) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* Книжкова полиця */
+        .bookshelf-row {
+            position: relative;
+            padding: 28px 28px 0 28px;
+            min-height: 270px;
+            display: flex;
+            align-items: flex-end;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .shelf-plank {
+            height: 22px;
+            width: 100%;
+            background: linear-gradient(180deg, #ecdcc5 0%, #d8be9b 45%, #c1a17a 100%);
+            border-radius: 6px;
+            box-shadow:
+                0 12px 24px -6px rgba(92, 68, 42, 0.28),
+                0 4px 6px -2px rgba(92, 68, 42, 0.18),
+                inset 0 2px 3px rgba(255, 255, 255, 0.65);
+            position: relative;
+            z-index: 2;
+        }
+
+        .shelf-plank::after {
+            content: '';
+            position: absolute;
+            bottom: -14px;
+            left: 24px;
+            right: 24px;
+            height: 14px;
+            background: linear-gradient(180deg, rgba(112, 85, 56, 0.22) 0%, transparent 100%);
+            border-radius: 0 0 12px 12px;
+            pointer-events: none;
+        }
+
+        /* Вертикальний корінець книги */
+        .book-spine {
+            position: relative;
+            width: 56px;
+            min-width: 48px;
+            height: 228px;
+            border-radius: 6px 6px 3px 3px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 6px;
+            color: #ffffff;
+            box-shadow:
+                inset 6px 0 10px rgba(255, 255, 255, 0.28),
+                inset -6px 0 10px rgba(0, 0, 0, 0.18),
+                3px 0 10px rgba(47, 67, 71, 0.22);
+            transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.32s ease;
+            transform-origin: bottom center;
+            user-select: none;
+        }
+
+        .book-spine:hover {
+            transform: translateY(-18px) rotate(-1deg) scale(1.03);
+            box-shadow:
+                inset 6px 0 12px rgba(255, 255, 255, 0.38),
+                inset -6px 0 12px rgba(0, 0, 0, 0.2),
+                6px 14px 24px rgba(47, 67, 71, 0.28);
+            z-index: 20;
+        }
+
+        /* Декоративні смужки на корінці */
+        .spine-band {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.45);
+            border-radius: 2px;
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+        }
+
+        .spine-title {
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            text-align: center;
+            font-weight: 800;
+            font-size: 13.5px;
+            line-height: 1.2;
+            letter-spacing: 0.03em;
+            max-height: 148px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+        }
+
+        /* Підказка (Tooltip) при наведенні на корінець */
+        .book-tooltip {
+            position: absolute;
+            bottom: calc(100% + 10px);
+            left: 50%;
+            transform: translateX(-50%) translateY(6px);
+            background: #2f4347;
+            color: #fff;
+            padding: 6px 10px;
+            border-radius: 10px;
+            font-size: 12px;
+            white-space: nowrap;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.18);
+            z-index: 30;
+        }
+
+        .book-tooltip::after {
+            content: '';
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            margin-left: -5px;
+            border-width: 5px;
+            border-style: solid;
+            border-color: #2f4347 transparent transparent transparent;
+        }
+
+        .book-spine:hover .book-tooltip {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        /* Іконка швидкого видалення на корінці */
+        .spine-delete-btn {
+            position: absolute;
+            top: -10px;
+            right: -10px;
+            width: 24px;
+            height: 24px;
+            border-radius: 9999px;
+            background: #e26d7a;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: bold;
+            opacity: 0;
+            transform: scale(0.7);
+            transition: all 0.2s ease;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.2);
+            z-index: 25;
+        }
+
+        .book-spine:hover .spine-delete-btn {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        .spine-delete-btn:hover {
+            background: #cc4f5d;
+            transform: scale(1.12);
+        }
+
+        /* Анімація появи модальних вікон */
+        @keyframes popIn {
+            from { opacity: 0; transform: scale(0.95) translateY(10px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .animate-pop-in {
+            animation: popIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Стилі для StPageFlip сторінок */
+        .flip-page {
+            background: #fffdfb;
+            box-shadow: 0 0 20px rgba(0,0,0,0.12);
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .flip-page img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            pointer-events: none;
+            user-select: none;
+            background: #ffffff;
+        }
+
+        /* Область Drag & Drop */
+        .dropzone-active {
+            border-color: #51aab9 !important;
+            background-color: #e6f4f6 !important;
+            transform: scale(1.01);
+        }
+
+        /* Тонкий скролбар */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1ece3;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #9BC4CA;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #51aab9;
+        }
+
+        /* Плавне масштабування фліпбука */
+        #flipbookContainer {
+            transform-origin: center top;
+            transition: transform 0.22s ease;
+        }
+    </style>
+</head>
+<body class="wall-bg flex flex-col">
+
+    <!-- Верхня панель навігації -->
+    <header class="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-[#9BC4CA]/30 shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#9BC4CA] to-[#51aab9] text-white flex items-center justify-center shadow-md">
+                    <!-- Іконка книги (inline SVG) -->
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold text-[#2f4347] leading-tight">Моя Інтерактивна Бібліотека</h1>
+                    <p class="text-xs sm:text-sm text-[#607b80]">Гортайте PDF як справжні книги</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <span id="bookCountBadge" class="hidden sm:inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-[#eef5f6] text-[#3d7c87] border border-[#9BC4CA]/40">
+                    0 книг на полиці
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Основний контент: Книжкові полиці -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+
+        <div id="emptyHint" class="hidden mb-8 p-6 rounded-3xl bg-white/85 border border-[#9BC4CA]/40 shadow-sm text-center max-w-2xl mx-auto">
+            <div class="text-4xl mb-3">📚</div>
+            <h2 class="text-lg font-bold mb-2">Полиці поки порожні</h2>
+            <p id="emptyText" class="text-sm text-[#607b80]">Книжки з’являться тут, щойно їх додадуть.</p>
+        </div>
+
+        <!-- Контейнер для рядів полиць -->
+        <div id="shelvesContainer" class="space-y-12">
+            <!-- Полиці генеруються динамічно через JavaScript -->
+        </div>
+
+    </main>
+
+    <!-- Підвал -->
+    <footer class="py-5 text-center text-xs text-[#738c91]">
+        Відкрита бібліотека • Оберіть книгу на полиці
+    </footer>
+
+    <!-- ПОВНОЕКРАННИЙ РЕЖИМ: Інтерактивний фліпбук -->
+    <div id="readerOverlay" class="fixed inset-0 z-[60] hidden flex-col bg-[#243235]/95 backdrop-blur-md">
+        <!-- Верхня панель рідера -->
+        <div class="px-4 sm:px-6 py-3 bg-[#1c2729]/90 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 text-white">
+            <button id="backToShelfBtn" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-bold transition">
+                <span>← Повернутися на полицю</span>
+            </button>
+
+            <h2 id="readerBookTitle" class="text-sm sm:text-base font-bold truncate max-w-xs sm:max-w-md text-[#dcecef]">
+                Назва книги
+            </h2>
+
+            <div class="flex items-center gap-2">
+                <!-- Керування масштабом (Збільшення / Зменшення) -->
+                <div class="flex items-center bg-white/10 rounded-xl p-0.5 mr-1">
+                    <button id="zoomOutBtn" title="Зменшити (-)" class="w-8 h-8 rounded-lg hover:bg-white/20 flex items-center justify-center font-bold text-base transition disabled:opacity-40">
+                        −
+                    </button>
+                    <button id="zoomResetBtn" title="Скинути масштаб до 100% (0)" class="px-2 h-8 rounded-lg hover:bg-white/20 text-xs font-bold min-w-[48px] text-center transition">
+                        100%
+                    </button>
+                    <button id="zoomInBtn" title="Збільшити (+)" class="w-8 h-8 rounded-lg hover:bg-white/20 flex items-center justify-center font-bold text-base transition disabled:opacity-40">
+                        +
+                    </button>
+                </div>
+
+                <!-- Тумблер звуку -->
+                <button id="toggleSoundBtn" title="Звук шелесту сторінки" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 transition text-sm">
+                    🔊
+                </button>
+                <!-- Повний екран -->
+                <button id="fullscreenBtn" title="Повноекранний режим" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Центральна область книги -->
+        <div id="readerScrollArea" class="flex-1 relative flex items-center justify-center p-4 sm:p-8 overflow-auto">
+            <!-- Індикатор завантаження PDF -->
+            <div id="readerLoader" class="flex flex-col items-center justify-center text-white max-w-sm w-full">
+                <div class="w-12 h-12 rounded-full border-4 border-[#9BC4CA]/30 border-t-[#9BC4CA] animate-spin mb-4"></div>
+                <p id="loaderStatusText" class="text-sm font-bold mb-2">Відкриваємо книгу...</p>
+                <div class="w-full h-2.5 bg-white/15 rounded-full overflow-hidden">
+                    <div id="loaderProgressBar" class="h-full bg-gradient-to-r from-[#9BC4CA] to-[#51aab9] transition-all duration-200" style="width: 5%"></div>
+                </div>
+            </div>
+
+            <!-- Контейнер StPageFlip -->
+            <div id="flipbookStage" class="hidden w-full min-h-full items-center justify-center m-auto">
+                <div id="flipbookContainer"></div>
+            </div>
+        </div>
+
+        <!-- Нижня панель навігації по сторінках -->
+        <div class="px-4 py-3 bg-[#1c2729]/90 border-t border-white/10 flex items-center justify-center gap-4 text-white">
+            <button id="prevPageBtn" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-[#51aab9] disabled:opacity-40 disabled:hover:bg-white/10 text-sm font-bold transition">
+                ← Попередня
+            </button>
+            <span id="pageIndicator" class="text-xs sm:text-sm font-bold text-[#dcecef] min-w-[120px] text-center">
+                Стор. 1 з 1
+            </span>
+            <button id="nextPageBtn" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-[#51aab9] disabled:opacity-40 disabled:hover:bg-white/10 text-sm font-bold transition">
+                Наступна →
+            </button>
+        </div>
+    </div>
+
+    <!-- Повідомлення-тост (Toast) -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] hidden px-5 py-2.5 rounded-2xl bg-[#2f4347] text-white text-sm font-bold shadow-xl animate-pop-in">
+    </div>
+
+    <script>
+        /* =========================================================
+           1. НАЛАШТУВАННЯ PDF.JS ТА ПАЛІТРИ КОЛЬОРІВ
+        ========================================================= */
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        const SPINE_COLORS = [
+            { name: 'Бірюзовий', hex: '#9BC4CA' },
+            { name: 'Насичений аква', hex: '#51aab9' },
+            { name: 'Лавандовий', hex: '#b39cd0' },
+            { name: 'Персиковий', hex: '#e8a88c' },
+            { name: 'М’ятний', hex: '#88c5b4' },
+            { name: 'Пудровий', hex: '#dba1ae' },
+            { name: 'Шавлієвий', hex: '#9ab09a' },
+            { name: 'Сливовий', hex: '#5f5b82' }
+        ];
+
+        /* =========================================================
+           2. СТАН ДОДАТКУ
+        ========================================================= */
+        let books = [];
+        let pageFlipInstance = null;
+        let currentBookId = null;
+        let soundEnabled = true;
+        let audioCtx = null;
+        let currentZoom = 1.0;
+        const ZOOM_STEP = 0.15;
+        const ZOOM_MIN = 0.7;
+        const ZOOM_MAX = 2.0;
+
+        /* =========================================================
+           3. СПИСОК КНИГ: усі PDF із папки books/ у репозиторії GitHub
+        ========================================================= */
+        const BOOKS_FOLDER = 'books';
+
+        async function loadBooks() {
+            if (!location.hostname.endsWith('.github.io')) {
+                throw new Error('NOT_PUBLISHED');
+            }
+            const owner = location.hostname.split('.')[0];
+            const firstPart = location.pathname.split('/')[1];
+            const repo = firstPart && !firstPart.endsWith('.html') ? firstPart : location.hostname;
+
+            const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${BOOKS_FOLDER}`);
+            if (res.status === 404) return [];
+            if (!res.ok) throw new Error('LIST_FAILED');
+
+            return (await res.json())
+                .filter(f => f.type === 'file' && /\.pdf$/i.test(f.name))
+                .sort((a, b) => a.name.localeCompare(b.name, 'uk', { numeric: true }))
+                .map((f, i) => ({
+                    id: f.name,
+                    title: f.name.replace(/\.pdf$/i, ''),
+                    color: SPINE_COLORS[i % SPINE_COLORS.length].hex,
+                    url: `${BOOKS_FOLDER}/${encodeURIComponent(f.name)}`
+                }));
+        }
+
+        /* =========================================================
+           4. ЗВУК ШЕЛЕСТУ СТОРІНКИ (Web Audio API)
+        ========================================================= */
+        function playPageTurnSound() {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const bufferSize = audioCtx.sampleRate * 0.14;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    const env = Math.sin((i / bufferSize) * Math.PI);
+                    data[i] = (Math.random() * 2 - 1) * env * 0.16;
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = 1800;
+                filter.Q.value = 1.2;
+
+                noise.connect(filter);
+                filter.connect(audioCtx.destination);
+                noise.start();
+            } catch (e) {
+                // Ігноруємо помилки аудіо, якщо браузер блокує автовідтворення
+            }
+        }
+
+        /* =========================================================
+           5. ДОПОМІЖНІ UI-ФУНКЦІЇ
+        ========================================================= */
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.remove('hidden');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 2800);
+        }
+
+        function getBooksWord(count) {
+            const mod10 = count % 10;
+            const mod100 = count % 100;
+            if (mod10 === 1 && mod100 !== 11) return 'книга';
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'книги';
+            return 'книг';
+        }
+
+        /* =========================================================
+           6. ВІДОБРАЖЕННЯ КНИЖКОВИХ ПОЛИЦЬ
+        ========================================================= */
+        function renderShelves() {
+            const container = document.getElementById('shelvesContainer');
+            const emptyHint = document.getElementById('emptyHint');
+            const countBadge = document.getElementById('bookCountBadge');
+
+            countBadge.textContent = `${books.length} ${getBooksWord(books.length)} на полиці`;
+            container.innerHTML = '';
+
+            if (books.length === 0) {
+                emptyHint.classList.remove('hidden');
+            } else {
+                emptyHint.classList.add('hidden');
+            }
+
+            // Визначаємо, скільки книг поміститься в один ряд
+            const perShelf = window.innerWidth < 640 ? 4 : window.innerWidth < 1024 ? 8 : 12;
+            const totalShelves = Math.max(2, Math.ceil(books.length / perShelf));
+
+            for (let s = 0; s < totalShelves; s++) {
+                const shelfWrapper = document.createElement('section');
+                shelfWrapper.className = 'w-full';
+
+                const row = document.createElement('div');
+                row.className = 'bookshelf-row';
+
+                const slice = books.slice(s * perShelf, (s + 1) * perShelf);
+                slice.forEach((book, idx) => {
+                    const spine = createBookSpineElement(book, s * perShelf + idx);
+                    row.appendChild(spine);
+                });
+
+                const plank = document.createElement('div');
+                plank.className = 'shelf-plank';
+
+                shelfWrapper.appendChild(row);
+                shelfWrapper.appendChild(plank);
+                container.appendChild(shelfWrapper);
+            }
+        }
+
+        function createBookSpineElement(book, index) {
+            const spine = document.createElement('div');
+            spine.className = 'book-spine';
+            // Легка варіація висоти для природного вигляду полиці
+            const heights = [228, 214, 236, 222, 230];
+            spine.style.height = heights[index % heights.length] + 'px';
+            spine.style.background = `linear-gradient(90deg, rgba(255,255,255,0.16) 0%, ${book.color} 18%, ${book.color} 85%, rgba(0,0,0,0.16) 100%)`;
+
+            spine.innerHTML = `
+                <div class="book-tooltip">${escapeHtml(book.title)}</div>
+                <div class="w-full space-y-1">
+                    <div class="spine-band"></div>
+                </div>
+                <div class="spine-title">${escapeHtml(book.title)}</div>
+                <div class="w-full space-y-1.5">
+                    <div class="spine-band"></div>
+                </div>
+            `;
+
+            // Відкриття фліпбука при кліку на корінець
+            spine.addEventListener('click', () => openBookReader(book));
+
+            return spine;
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        /* =========================================================
+           9. ІНТЕРАКТИВНИЙ ФЛІПБУК (PDF.js + StPageFlip)
+        ========================================================= */
+        const readerOverlay = document.getElementById('readerOverlay');
+        const readerLoader = document.getElementById('readerLoader');
+        const loaderStatusText = document.getElementById('loaderStatusText');
+        const loaderProgressBar = document.getElementById('loaderProgressBar');
+        const flipbookStage = document.getElementById('flipbookStage');
+        const flipbookContainer = document.getElementById('flipbookContainer');
+        const pageIndicator = document.getElementById('pageIndicator');
+        const prevPageBtn = document.getElementById('prevPageBtn');
+        const nextPageBtn = document.getElementById('nextPageBtn');
+        const zoomOutBtn = document.getElementById('zoomOutBtn');
+        const zoomInBtn = document.getElementById('zoomInBtn');
+        const zoomResetBtn = document.getElementById('zoomResetBtn');
+        const readerScrollArea = document.getElementById('readerScrollArea');
+
+        function applyZoom(newZoom) {
+            currentZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(newZoom * 100) / 100));
+            flipbookContainer.style.transform = `scale(${currentZoom})`;
+            flipbookContainer.style.transformOrigin = currentZoom > 1 ? 'center top' : 'center center';
+            zoomResetBtn.textContent = `${Math.round(currentZoom * 100)}%`;
+            zoomOutBtn.disabled = currentZoom <= ZOOM_MIN;
+            zoomInBtn.disabled = currentZoom >= ZOOM_MAX;
+
+            // При збільшенні вирівнюємо зверху, щоб зручно було гортати скролом
+            if (currentZoom > 1.0) {
+                readerScrollArea.classList.remove('items-center');
+                readerScrollArea.classList.add('items-start');
+            } else {
+                readerScrollArea.classList.remove('items-start');
+                readerScrollArea.classList.add('items-center');
+            }
+        }
+
+        async function openBookReader(book) {
+            currentBookId = book.id;
+            applyZoom(1.0);
+            document.getElementById('readerBookTitle').textContent = book.title;
+            readerOverlay.classList.remove('hidden');
+            readerOverlay.classList.add('flex');
+            readerLoader.classList.remove('hidden');
+            flipbookStage.classList.add('hidden');
+            flipbookStage.classList.remove('flex');
+            loaderProgressBar.style.width = '5%';
+            loaderStatusText.textContent = 'Читаємо сторінки PDF...';
+
+            // Очищуємо попередній екземпляр
+            if (pageFlipInstance) {
+                try { pageFlipInstance.destroy(); } catch (e) {}
+                pageFlipInstance = null;
+            }
+            flipbookContainer.innerHTML = '';
+
+            try {
+                const pdfDoc = await pdfjsLib.getDocument(book.url).promise;
+                const totalPages = pdfDoc.numPages;
+
+                const pageElements = [];
+                let pageAspectRatio = 0.707; // A4 за замовчуванням
+
+                for (let i = 1; i <= totalPages; i++) {
+                    loaderStatusText.textContent = `Підготовка сторінки ${i} з ${totalPages}...`;
+                    loaderProgressBar.style.width = `${Math.round((i / totalPages) * 90)}%`;
+
+                    const page = await pdfDoc.getPage(i);
+                    const viewport = page.getViewport({ scale: 1.5 });
+                    if (i === 1) {
+                        pageAspectRatio = viewport.width / viewport.height;
+                    }
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = viewport.width;
+                    canvas.height = viewport.height;
+                    const ctx = canvas.getContext('2d');
+                    await page.render({ canvasContext: ctx, viewport }).promise;
+
+                    const pageDiv = document.createElement('div');
+                    pageDiv.className = 'flip-page';
+                    const img = document.createElement('img');
+                    img.src = canvas.toDataURL('image/jpeg', 0.88);
+                    img.alt = `Сторінка ${i}`;
+                    pageDiv.appendChild(img);
+                    pageElements.push(pageDiv);
+                }
+
+                // Створюємо внутрішній контейнер для StPageFlip
+                const bookEl = document.createElement('div');
+                pageElements.forEach(el => bookEl.appendChild(el));
+                flipbookContainer.appendChild(bookEl);
+
+                // Розраховуємо оптимальний розмір сторінки під екран
+                const isMobile = window.innerWidth < 768;
+                const maxH = window.innerHeight - 170;
+                const maxW = isMobile ? window.innerWidth - 40 : (window.innerWidth - 80) / 2;
+
+                let pageHeight = Math.min(maxH, 680);
+                let pageWidth = Math.round(pageHeight * pageAspectRatio);
+                if (pageWidth > maxW) {
+                    pageWidth = Math.round(maxW);
+                    pageHeight = Math.round(pageWidth / pageAspectRatio);
+                }
+
+                readerLoader.classList.add('hidden');
+                flipbookStage.classList.remove('hidden');
+                flipbookStage.classList.add('flex');
+
+                pageFlipInstance = new St.PageFlip(bookEl, {
+                    width: pageWidth,
+                    height: pageHeight,
+                    size: 'stretch',
+                    minWidth: 220,
+                    maxWidth: 700,
+                    minHeight: 300,
+                    maxHeight: 900,
+                    showCover: true,
+                    usePortrait: isMobile,
+                    maxShadowOpacity: 0.45,
+                    mobileScrollSupport: false
+                });
+
+                pageFlipInstance.loadFromHTML(pageElements);
+
+                updatePageIndicator(0, totalPages);
+                pageFlipInstance.on('flip', (e) => {
+                    playPageTurnSound();
+                    updatePageIndicator(e.data, totalPages);
+                });
+
+            } catch (err) {
+                console.error(err);
+                readerLoader.classList.add('hidden');
+                showToast('Помилка під час відкриття книги.');
+                closeBookReader();
+            }
+        }
+
+        function updatePageIndicator(currentIndex, totalPages) {
+            const humanPage = currentIndex + 1;
+            pageIndicator.textContent = `Стор. ${humanPage} з ${totalPages}`;
+            prevPageBtn.disabled = currentIndex <= 0;
+            nextPageBtn.disabled = currentIndex >= totalPages - 1;
+        }
+
+        function closeBookReader() {
+            if (pageFlipInstance) {
+                try { pageFlipInstance.destroy(); } catch (e) {}
+                pageFlipInstance = null;
+            }
+            flipbookContainer.innerHTML = '';
+            applyZoom(1.0);
+            currentBookId = null;
+            readerOverlay.classList.add('hidden');
+            readerOverlay.classList.remove('flex');
+        }
+
+        document.getElementById('backToShelfBtn').addEventListener('click', closeBookReader);
+        prevPageBtn.addEventListener('click', () => pageFlipInstance && pageFlipInstance.flipPrev());
+        nextPageBtn.addEventListener('click', () => pageFlipInstance && pageFlipInstance.flipNext());
+
+        zoomOutBtn.addEventListener('click', () => applyZoom(currentZoom - ZOOM_STEP));
+        zoomInBtn.addEventListener('click', () => applyZoom(currentZoom + ZOOM_STEP));
+        zoomResetBtn.addEventListener('click', () => applyZoom(1.0));
+
+        document.getElementById('toggleSoundBtn').addEventListener('click', (e) => {
+            soundEnabled = !soundEnabled;
+            e.currentTarget.textContent = soundEnabled ? '🔊' : '🔇';
+            showToast(soundEnabled ? 'Звук увімкнено' : 'Звук вимкнено');
+        });
+
+        document.getElementById('fullscreenBtn').addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                readerOverlay.requestFullscreen?.().catch(() => {});
+            } else {
+                document.exitFullscreen?.().catch(() => {});
+            }
+        });
+
+        // Керування клавіатурою (стрілки вліво/вправо, масштаб +, -, 0 та Escape)
+        document.addEventListener('keydown', (e) => {
+            if (readerOverlay.classList.contains('hidden')) return;
+            if (e.key === 'ArrowLeft') pageFlipInstance?.flipPrev();
+            if (e.key === 'ArrowRight') pageFlipInstance?.flipNext();
+            if (e.key === '+' || e.key === '=') {
+                e.preventDefault();
+                applyZoom(currentZoom + ZOOM_STEP);
+            }
+            if (e.key === '-') {
+                e.preventDefault();
+                applyZoom(currentZoom - ZOOM_STEP);
+            }
+            if (e.key === '0') {
+                e.preventDefault();
+                applyZoom(1.0);
+            }
+            if (e.key === 'Escape') closeBookReader();
+        });
+
+        /* =========================================================
+           10. ІНІЦІАЛІЗАЦІЯ ДОДАТКУ
+        ========================================================= */
+        window.addEventListener('resize', () => {
+            if (readerOverlay.classList.contains('hidden')) {
+                renderShelves();
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            let problem = '';
+            try {
+                books = await loadBooks();
+            } catch (err) {
+                console.error(err);
+                problem = err.message === 'NOT_PUBLISHED'
+                    ? 'Книжки з’являться після публікації сторінки на GitHub Pages.'
+                    : 'Не вдалося завантажити список книг. Спробуйте оновити сторінку трохи пізніше.';
+            }
+            renderShelves();
+            if (problem) document.getElementById('emptyText').textContent = problem;
+        });
+    </script>
+</body>
+</html>
